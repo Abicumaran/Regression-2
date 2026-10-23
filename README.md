@@ -130,18 +130,21 @@ than the standalone `analysis_core.py` in that ZIP.
 | Quantity | Method |
 | --- | --- |
 | Slope and intercept | Original `HuberRegressor()` defaults; X = reference, Y = measured |
-| Slope/intercept 95% CIs | Original paired bootstrap of donor means; 2.5th/97.5th percentiles; seed 20260722 |
+| Slope/intercept 95% CIs | Bootstrapping disabled; CI fields remain blank; point estimates unchanged |
 | Pearson R and p | Original Pearson correlation on the same retained paired donor means |
-| R 95% CI | Original Fisher-z interval; SE = 1/sqrt(n − 3) |
+| R 95% CI | Original Fisher-z interval by default; optional paired-donor percentile bootstrap |
 | Outliers | Original generalized ESD with SD/CV/mixed error-pattern routing and original +10000 log transformation |
 | Normality | Shapiro–Wilk diagnostics at alpha 0.05 for raw paired differences and final Huber residuals |
 
-All three 95% CIs are requested automatically. The original app's optional bootstrap
-toggle is removed; the default is now 5,000 resamples, adjustable from 200 to 20,000.
-The bootstrap resamples paired donor means, **not individual replicates**. ESD and
-averaging are fixed before resampling, as in the source, so the intervals do not
-include uncertainty in outlier selection. Successful bootstrap counts and fitting
-warnings are reported.
+Slope/intercept bootstrapping is disabled. **Pearson’s R 95% CI method** offers
+**Fisher-z** (selected by default) and **Bootstrap**. No bootstrap runs unless
+**Bootstrap** is selected. When selected, the Pearson-only
+bootstrap uses 5,000 resamples, adjustable from 200 to 20,000, with seed 20260722
+and 2.5th/97.5th percentiles. It resamples paired donor means, **not individual
+replicates**, and never refits Huber regression. ESD and averaging are fixed before
+resampling, so the interval does not include uncertainty in outlier selection.
+Constant/non-finite resamples are skipped; successful counts and fitting warnings
+are reported.
 
 Normality diagnostics and residual/Q-Q plots do not switch the regression estimator
 or ESD method. The original Shapiro → Grubbs/MAD removal rule belonged to the
