@@ -136,9 +136,9 @@ than the standalone `analysis_core.py` in that ZIP.
 | Outliers | Original generalized ESD with SD/CV/mixed error-pattern routing and original +10000 log transformation |
 | Normality | Shapiro–Wilk diagnostics at alpha 0.05 for raw paired differences and final Huber residuals |
 
-Slope/intercept bootstrapping is disabled. **Pearson’s R 95% CI method** offers
-**Fisher-z** (selected by default) and **Bootstrap**. No bootstrap runs unless
-**Bootstrap** is selected. When selected, the Pearson-only
+Slope/intercept bootstrapping is disabled. **Use bootstrap for Pearson’s R CI**
+is unchecked by default, so Pearson uses **Fisher-z** and no bootstrap runs.
+The resample field is hidden until that checkbox is checked. When checked, the Pearson-only
 bootstrap uses 5,000 resamples, adjustable from 200 to 20,000, with seed 20260722
 and 2.5th/97.5th percentiles. It resamples paired donor means, **not individual
 replicates**, and never refits Huber regression. ESD and averaging are fixed before

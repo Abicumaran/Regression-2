@@ -27,8 +27,8 @@ with st.expander("Analysis method"):
     then Huber regression with **X = reference** and **Y = measured**.
 
     Slope/intercept bootstrapping is disabled; their point estimates are unchanged.
-    Pearson’s R uses the original Fisher-z interval by default. Select **Bootstrap** under
-    **Pearson’s R 95% CI method** to use a donor-pair percentile bootstrap instead.
+    Pearson’s R uses the original Fisher-z interval by default. Check
+    **Use bootstrap for Pearson’s R CI** to use a donor-pair percentile bootstrap instead.
     Shapiro–Wilk results and residual/Q-Q plots are diagnostics; they do not change the
     original regression estimator or ESD rule. At least four independent donor pairs are
     required for the confidence intervals. Missing estimates remain blank with an explanation.
@@ -113,13 +113,13 @@ st.subheader("4. Regression groups and confidence intervals")
 group_table = group_controls(default_groups(types), types, f"groups_{digest}_{sheet}")
 st.caption("Mc and Mc2 are combined by default, as in the source app. Other specimen types retain separate groups.")
 a, b = st.columns(2)
-pearson_ci_method = a.radio("Pearson’s R 95% CI method", ["Fisher-z", "Bootstrap"], index=0,
-                            horizontal=True,
-                            help="Fisher-z is selected by default. Bootstrap resamples paired donor means for Pearson’s R only; slope/intercept bootstrapping is disabled.")
-bootstrap_pearson = pearson_ci_method == "Bootstrap"
-n_boot = a.number_input("Donor-level bootstrap resamples", min_value=200, max_value=20000, value=5000, step=200,
-                         disabled=not bootstrap_pearson,
-                         help="Pearson-only bootstrap with fixed seed 20260722. More resamples take longer.")
+bootstrap_pearson = a.checkbox("Use bootstrap for Pearson’s R CI", value=False,
+                                help="Optional. Leave unchecked to use Fisher-z. Bootstrapping applies only to Pearson’s R; slope/intercept bootstrapping is disabled.")
+a.caption("Pearson’s R 95% CI: " + ("paired-donor bootstrap" if bootstrap_pearson else "Fisher-z (default)"))
+n_boot = 0
+if bootstrap_pearson:
+    n_boot = a.number_input("Donor-level bootstrap resamples", min_value=200, max_value=20000, value=5000, step=200,
+                             help="Pearson-only bootstrap with fixed seed 20260722. More resamples take longer.")
 show_ranges = b.checkbox("Show normal-range markers on plots", value=True)
 st.caption("Automatic generalized ESD is enabled. For tested subsets with fewer than 20 complete replicate rows, the original method performs no ESD removal.")
 
