@@ -25,7 +25,6 @@ class PersistenceTests(unittest.TestCase):
     def app(self):
         app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=30).run()
         app.checkbox[0].check().run()
-        next(n for n in app.number_input if n.label == "Donor-level bootstrap resamples").set_value(200)
         return app
 
     def start(self, app):
@@ -54,7 +53,7 @@ class PersistenceTests(unittest.TestCase):
                 self.start(app)
                 job = app.session_state["regression_2_job"]
                 self.assertTrue(next(b for b in app.button if b.label == "Run Regression 2").disabled)
-                next(n for n in app.number_input if n.label == "Donor-level bootstrap resamples").set_value(400).run()
+                next(c for c in app.checkbox if c.label == "Show normal-range markers on plots").uncheck().run()
                 self.assertIs(app.session_state["regression_2_job"], job)
                 app.checkbox[0].uncheck().run()
                 self.assertTrue(any("Analysis is running" in x.value for x in app.info))
@@ -62,7 +61,7 @@ class PersistenceTests(unittest.TestCase):
                 release.set()
             finish_job(app)
             self.assertEqual(analyze.call_count, 1)
-            self.assertEqual(received["n_boot"], 200)
+            self.assertEqual(received["n_boot"], 0)
             self.assert_results(app)
             self.assertIsNotNone(app.session_state["regression_2_output"]["workbook"])
 

@@ -22,6 +22,24 @@ def finish_job(app):
 
 
 class AppWorkflowTests(unittest.TestCase):
+    def test_fisher_only_interface_and_analysis(self):
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=30).run()
+        app.checkbox[0].check().run()
+        self.assertTrue(any("V4 · Fisher-z only" in c.value for c in app.caption))
+        self.assertTrue(any(c.value == "Pearson’s R 95% CI: Fisher-z" for c in app.caption))
+        for collection in (app.checkbox, app.number_input, app.radio):
+            self.assertFalse(any("bootstrap" in widget.label.lower() for widget in collection))
+        next(b for b in app.button if b.label == "Run Regression 2").click().run()
+        finish_job(app)
+        self.assertEqual(len(app.exception), 0)
+        self.assertEqual(len(app.error), 0)
+        metrics = app.session_state["regression_2_output"]["result"]["tables"]["Regression Results"]
+        self.assertTrue(metrics.bootstrap_requested.eq(0).all())
+        self.assertTrue(metrics.bootstrap_successful.eq(0).all())
+        self.assertTrue(metrics.correlation_ci_method.eq("Fisher-z").all())
+        self.assertTrue(metrics.huber_slope_ci95_low.isna().all())
+        self.assertTrue(metrics.huber_intercept_ci95_low.isna().all())
+
     def test_requested_order_missing_columns_and_extra_analytes(self):
         choices = analyte_choices(["Extra_ref", "MXD_ref", "PLT_ref", "MXD_2", "Extra", "PLT_3"])
         self.assertEqual([label for label, _ in choices[:12]], list(ANALYTE_ORDER))
@@ -46,7 +64,6 @@ class AppWorkflowTests(unittest.TestCase):
             for checkbox in analytes:
                 if checkbox.label not in ("Include RBC_3", "Include PLT_3", "Include MXD_2"):
                     checkbox.uncheck()
-            next(n for n in app.number_input if n.label == "Donor-level bootstrap resamples").set_value(200)
             next(b for b in app.button if b.label == "Run Regression 2").click().run()
             finish_job(app)
             self.assertEqual(len(app.exception), 0)
@@ -72,7 +89,6 @@ class AppWorkflowTests(unittest.TestCase):
             next(c for c in app.checkbox if c.label == "Include group: All").uncheck()
             next(c for c in app.checkbox if c.label == "Include group: Custom group 1").check()
             [s for s in app.multiselect if s.label == "Specimen types"][-1].set_value(["All"])
-            next(n for n in app.number_input if n.label == "Donor-level bootstrap resamples").set_value(200)
             next(b for b in app.button if b.label == "Run Regression 2").click().run()
             finish_job(app)
             self.assertEqual(len(app.exception), 0)
@@ -87,7 +103,6 @@ class AppWorkflowTests(unittest.TestCase):
         self.assertEqual(len(app.exception), 0)
         app.checkbox[0].check().run()
         self.assertEqual(len(app.exception), 0)
-        next(n for n in app.number_input if n.label == "Donor-level bootstrap resamples").set_value(200)
         next(b for b in app.button if b.label == "Run Regression 2").click().run()
         finish_job(app)
         self.assertEqual(len(app.exception), 0)
@@ -107,7 +122,7 @@ class AppWorkflowTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(app.session_state["regression_2_plots"])) as plots:
             self.assertTrue(any(name.endswith(".png") for name in plots.namelist()))
             self.assertTrue(any(name.endswith(".pdf") for name in plots.namelist()))
-        next(n for n in app.number_input if n.label == "Donor-level bootstrap resamples").set_value(400).run()
+        next(c for c in app.checkbox if c.label == "Show normal-range markers on plots").uncheck().run()
         self.assertTrue(any("Settings or input changed" in item.value for item in app.info))
 
 

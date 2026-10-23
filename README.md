@@ -132,19 +132,15 @@ than the standalone `analysis_core.py` in that ZIP.
 | Slope and intercept | Original `HuberRegressor()` defaults; X = reference, Y = measured |
 | Slope/intercept 95% CIs | Bootstrapping disabled; CI fields remain blank; point estimates unchanged |
 | Pearson R and p | Original Pearson correlation on the same retained paired donor means |
-| R 95% CI | Original Fisher-z interval by default; optional paired-donor percentile bootstrap |
+| R 95% CI | Original Fisher-z interval only; no resampling |
 | Outliers | Original generalized ESD with SD/CV/mixed error-pattern routing and original +10000 log transformation |
 | Normality | Shapiro–Wilk diagnostics at alpha 0.05 for raw paired differences and final Huber residuals |
 
-Slope/intercept bootstrapping is disabled. **Use bootstrap for Pearson’s R CI**
-is unchecked by default, so Pearson uses **Fisher-z** and no bootstrap runs.
-The resample field is hidden until that checkbox is checked. When checked, the Pearson-only
-bootstrap uses 5,000 resamples, adjustable from 200 to 20,000, with seed 20260722
-and 2.5th/97.5th percentiles. It resamples paired donor means, **not individual
-replicates**, and never refits Huber regression. ESD and averaging are fixed before
-resampling, so the interval does not include uncertainty in outlier selection.
-Constant/non-finite resamples are skipped; successful counts and fitting warnings
-are reported.
+V4 uses Fisher-z only for Pearson's 95% CI. There are no bootstrap controls or
+resampling in the analysis. Slope/intercept point estimates are unchanged; their
+CI fields remain blank. The app header displays **V4 · Fisher-z only** so the
+running version can be identified. Replace the deployed source files with this
+version; downloading a ZIP alone does not update a hosted Streamlit app.
 
 Normality diagnostics and residual/Q-Q plots do not switch the regression estimator
 or ESD method. The original Shapiro → Grubbs/MAD removal rule belonged to the

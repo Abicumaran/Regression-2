@@ -2,6 +2,7 @@
 import io
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
@@ -20,7 +21,7 @@ class RegressionTests(unittest.TestCase):
         return pd.DataFrame({"Donor": np.repeat([f"D{i:02}" for i in range(n)], reps),
             "global_flag": False, "Marker": 1.2*x+.4+rng.normal(0,.08,len(x)), "Marker_ref": x})
 
-    def run_data(self, data, boot=20):
+    def run_data(self, data, boot=0):
         prep, _ = core.prepare_metadata(data, core.detect_metadata(data))
         pairs = core.validate_pairs(core.detect_pairs(data.columns), data.columns)
         return core.analyze(data, prep, pairs, {"All": ["All"]}, n_boot=boot)
@@ -105,15 +106,51 @@ class RegressionTests(unittest.TestCase):
         self.assertTrue(prep.parse_ok.all())
         self.assertEqual(prep.donor.nunique(), 8)
 
-    def test_bootstrap_repeatability_and_bounds(self):
+    def test_fisher_repeatability_and_bounds(self):
         d = self.data(n=8)
-        first = self.run_data(d)["tables"]["Regression Results"]
-        second = self.run_data(d)["tables"]["Regression Results"]
+        first = self.run_data(d, boot=200)["tables"]["Regression Results"]
+        second = self.run_data(d, boot=200)["tables"]["Regression Results"]
         pd.testing.assert_frame_equal(first, second)
         m = first.iloc[0]
-        for kind in ["huber_slope", "huber_intercept", "pearson_r"]:
-            self.assertLessEqual(m[kind+"_ci95_low"], m[kind+"_ci95_high"])
+        self.assertLessEqual(m.pearson_r_ci95_low, m.pearson_r_ci95_high)
+        for kind in ["huber_slope", "huber_intercept"]:
+            self.assertTrue(np.isnan(m[kind+"_ci95_low"]))
+            self.assertTrue(np.isnan(m[kind+"_ci95_high"]))
         self.assertEqual(m.bootstrap_successful, m.bootstrap_requested)
+        self.assertEqual(m.correlation_ci_method, "Fisher-z")
+
+    def test_default_skips_bootstraps_and_keeps_fisher_and_fit(self):
+        d = self.data(n=8)
+        prep, _ = core.prepare_metadata(d, core.detect_metadata(d))
+        pairs = core.detect_pairs(d.columns)
+        with patch.object(original, "bootstrap_huber_ci", side_effect=AssertionError("Huber bootstrap called")) as huber_boot, \
+             patch.object(original, "huber_regression", wraps=original.huber_regression) as fit:
+            result = core.analyze(d, prep, pairs, {"All": ["All"]})
+        huber_boot.assert_not_called()
+        self.assertEqual(fit.call_count, 1)
+        m = result["tables"]["Regression Results"].iloc[0]
+        self.assertEqual(m.bootstrap_requested, 0)
+        self.assertEqual(m.bootstrap_successful, 0)
+        self.assertEqual(m.correlation_ci_method, "Fisher-z")
+        np.testing.assert_allclose([m.pearson_r_ci95_low, m.pearson_r_ci95_high],
+                                   original.pearson_ci(m.pearson_r, m.n_donors))
+        self.assertTrue(np.isfinite(m.huber_slope))
+        self.assertTrue(np.isfinite(m.huber_intercept))
+
+    def test_legacy_resample_count_cannot_enable_bootstrap(self):
+        x = np.arange(1., 13.)
+        y = 1.3*x + np.random.default_rng(5).normal(size=len(x))
+        expected = stats.pearsonr(x, y).confidence_interval(confidence_level=.95)
+        with patch.object(original, "bootstrap_huber_ci", side_effect=AssertionError("Huber bootstrap called")) as huber_boot, \
+             patch.object(original, "huber_regression", wraps=original.huber_regression) as fit:
+            m = core.regression_metrics(x, y, "All", "Y", "X", "", 5000)
+        huber_boot.assert_not_called()
+        self.assertEqual(fit.call_count, 1)
+        np.testing.assert_allclose([m["pearson_r_ci95_low"], m["pearson_r_ci95_high"]], [expected.low, expected.high], atol=1e-14)
+        self.assertEqual(m["bootstrap_requested"], 0)
+        self.assertEqual(m["bootstrap_successful"], 0)
+        self.assertEqual(m["correlation_ci_method"], "Fisher-z")
+        self.assertFalse(hasattr(core, "bootstrap_pearson_ci"))
 
     def test_transform_domain_is_explicit(self):
         d = self.data(n=12)
@@ -129,7 +166,8 @@ class RegressionTests(unittest.TestCase):
         self.assertIn("Normality", sheets)
         self.assertFalse(any("bland" in s.lower() for s in sheets))
         m = sheets["Regression Results"]
-        self.assertTrue(m.huber_slope_ci95_low.notna().all())
+        self.assertTrue(m.huber_slope_ci95_low.isna().all())
+        self.assertTrue(m.pearson_r_ci95_low.notna().all())
         loaded = core.read_upload("report.xlsx", payload)
         self.assertEqual(len(loaded["Regression Results"]), len(m))
 
