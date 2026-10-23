@@ -277,6 +277,28 @@ def bias_metrics(true_values, pred_values):
     return result
 
 
+def bootstrap_pearson_ci(x, y, n_boot):
+    """Percentile CI from paired donor means; never refit the Huber model."""
+    n = len(x)
+    if n < 4 or n_boot <= 0:
+        return np.nan, np.nan, 0
+    rng = np.random.default_rng(BOOTSTRAP_SEED)
+    correlations = []
+    for _ in range(n_boot):
+        idx = rng.integers(0, n, n)
+        xb, yb = x[idx], y[idx]
+        if np.ptp(xb) == 0 or np.ptp(yb) == 0:
+            continue
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            r = np.corrcoef(xb, yb)[0, 1]
+        if np.isfinite(r):
+            correlations.append(float(r))
+    if not correlations:
+        return np.nan, np.nan, 0
+    lo, hi = np.percentile(correlations, [2.5, 97.5])
+    return float(lo), float(hi), len(correlations)
+
+
 def regression_metrics(x, y, group, analyte, reference, unit, n_boot):
     n = len(x)
     row = {"analysis_group": group, "analyte": analyte, "reference_column": reference,
@@ -289,13 +311,18 @@ def regression_metrics(x, y, group, analyte, reference, unit, n_boot):
              "huber_fit_rmse", "r_squared_vs_identity", "rmse_vs_identity"]
     row.update({key: np.nan for key in names})
     row.update(bootstrap_requested=n_boot, bootstrap_successful=0, fit_warning_count=0,
-               slope_intercept_ci_method="Donor-pair percentile bootstrap (2.5%, 97.5%)",
-               correlation_ci_method="Fisher-z", bootstrap_seed=BOOTSTRAP_SEED, status="OK")
+               slope_intercept_ci_method="Disabled (no slope/intercept bootstrap)",
+               correlation_ci_method="Donor-pair percentile bootstrap (2.5%, 97.5%)" if n_boot else "Fisher-z",
+               bootstrap_seed=BOOTSTRAP_SEED, status="OK")
     if n < 2 or len(np.unique(x)) < 2 or len(np.unique(y)) < 2:
         row["status"] = "Unavailable: fewer than 2 donor pairs or constant X/Y"
         return row
     r, p = stats.pearsonr(x, y)
     lo, hi = original.pearson_ci(r, n)
+    successful = 0
+    if n_boot:
+        lo, hi, successful = bootstrap_pearson_ci(x, y, n_boot)
+    row["bootstrap_successful"] = successful
     row.update(pearson_r=float(r), pearson_p=float(p), pearson_r_ci95_low=lo,
                pearson_r_ci95_high=hi, pearson_r_squared=float(r * r),
                r_squared_vs_identity=float(r2_score(x, y)), rmse_vs_identity=float(np.sqrt(mean_squared_error(x, y))))
@@ -303,20 +330,17 @@ def regression_metrics(x, y, group, analyte, reference, unit, n_boot):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             slope, intercept = original.huber_regression(x, y)
-            slo, shi, ilo, ihi, successful = original.bootstrap_huber_ci(x, y, n_boot=n_boot)
         fitted = slope * x + intercept
         row.update(huber_slope=slope, huber_intercept=intercept,
                    huber_equation=f"Y = {slope:.8g} X {intercept:+.8g}",
-                   huber_slope_ci95_low=slo, huber_slope_ci95_high=shi,
-                   huber_intercept_ci95_low=ilo, huber_intercept_ci95_high=ihi,
-                   bootstrap_successful=successful, fit_warning_count=len(caught),
+                   fit_warning_count=len(caught),
                    huber_fit_r_squared=float(r2_score(y, fitted)),
                    huber_fit_rmse=float(np.sqrt(mean_squared_error(y, fitted))))
         notes = []
         if n < 4:
-            notes.append("95% CIs unavailable: at least 4 independent donor pairs required")
+            notes.append("Pearson 95% CI unavailable: at least 4 independent donor pairs required")
         elif successful < n_boot:
-            notes.append(f"{n_boot-successful} bootstrap resamples failed or had constant X")
+            notes.append(f"{n_boot-successful} Pearson bootstrap resamples were non-finite or had constant X/Y")
         if successful < 0.9 * n_boot and n >= 4:
             notes.append("CI based on fewer than 90% of requested resamples; review")
         if caught:
@@ -329,10 +353,10 @@ def regression_metrics(x, y, group, analyte, reference, unit, n_boot):
 
 
 @threadpool_limits.wrap(limits=1)
-def analyze(data, prepared, pairs, groups, donors=None, n_boot=5000, progress=None):
+def analyze(data, prepared, pairs, groups, donors=None, n_boot=0, progress=None):
     """Run every pair independently so shared reference columns cannot collide."""
-    if not 1 <= n_boot <= 20000:
-        raise ValueError("Bootstrap resamples must be between 1 and 20,000.")
+    if not 0 <= n_boot <= 20000:
+        raise ValueError("Pearson bootstrap resamples must be between 0 (disabled) and 20,000.")
     frames = {name: [] for name in ["Regression Results", "Donor Means", "Outliers", "ESD Diagnostics", "Normality", "Missing Pairs"]}
     keep = prepared["parse_ok"] & prepared["specimen_type"].isin({v for types in groups.values() for v in types})
     if donors is not None:
@@ -422,8 +446,8 @@ def analyze(data, prepared, pairs, groups, donors=None, n_boot=5000, progress=No
         ("Outliers", "Original generalized ESD per analyte on raw linked replicate rows, before donor averaging; original log1p(value+10000), SD/CV/mixed branches retained; minimum 20 rows per tested subset."),
         ("ESD details", "Alpha 0.05; maximum fraction 0.05 (0.08 in the original two-bin special branch). No removal if the tested subset has fewer than 20 rows."),
         ("Huber estimator", "Original sklearn HuberRegressor() defaults: epsilon=1.35, alpha=0.0001, max_iter=100, tol=1e-5."),
-        ("Slope/intercept 95% CI", f"Original paired donor bootstrap with {n_boot} resamples, seed {BOOTSTRAP_SEED}; percentile 2.5/97.5. ESD and donor averaging are fixed before resampling."),
-        ("Pearson R 95% CI", "Original Fisher-z interval using n independent donor means and SE=1/sqrt(n-3); at least 4 donors. Near-perfect R clipped to ±0.999999999 as in source."),
+        ("Slope/intercept 95% CI", "Disabled: slope/intercept bootstrapping is not run; point estimates are unchanged and CI fields remain blank."),
+        ("Pearson R 95% CI", f"Optional paired donor bootstrap with {n_boot} resamples, seed {BOOTSTRAP_SEED}; percentile 2.5/97.5; at least 4 donors. ESD and donor averaging are fixed before resampling. Constant/non-finite resamples are skipped. No Huber refitting." if n_boot else "Original Fisher-z interval using n independent donor means and SE=1/sqrt(n-3); at least 4 donors. Near-perfect R clipped to ±0.999999999 as in source. Pearson bootstrap disabled."),
         ("Normality", "Shapiro-Wilk alpha 0.05 on raw paired differences and final Huber residuals; diagnostic only. The original regression ESD branch does not switch to Grubbs/MAD."),
         ("R-squared definitions", "pearson_r_squared = R²; huber_fit_r_squared = 1-SSE(Y, fitted Y)/SST(Y). Legacy r_squared_vs_identity = sklearn.r2_score(X,Y). These are distinct."),
         ("RMSE definitions", "huber_fit_rmse compares Y to fitted Y; legacy rmse_vs_identity compares Y to X."),

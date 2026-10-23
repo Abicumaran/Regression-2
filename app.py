@@ -18,7 +18,7 @@ from ui_controls import pair_controls, group_controls, display_table, table_styl
 st.set_page_config(page_title="Regression 2", page_icon="📈", layout="wide")
 table_styles()
 st.title("Regression 2")
-st.caption("Huber regression · 95% confidence intervals for slope, intercept and Pearson’s R")
+st.caption("Huber regression · Pearson’s R with 95% confidence intervals")
 
 with st.expander("Analysis method"):
     st.markdown("""
@@ -26,8 +26,9 @@ with st.expander("Analysis method"):
     generalized ESD on raw paired replicates, analyte-specific removal, donor averaging,
     then Huber regression with **X = reference** and **Y = measured**.
 
-    Slope and intercept use the original donor-pair percentile bootstrap. Pearson’s R uses
-    the original Fisher-z interval. All three 95% confidence intervals are always requested.
+    Slope/intercept bootstrapping is disabled; their point estimates are unchanged.
+    Pearson’s R uses the original Fisher-z interval by default. Select **Bootstrap** under
+    **Pearson’s R 95% CI method** to use a donor-pair percentile bootstrap instead.
     Shapiro–Wilk results and residual/Q-Q plots are diagnostics; they do not change the
     original regression estimator or ESD rule. At least four independent donor pairs are
     required for the confidence intervals. Missing estimates remain blank with an explanation.
@@ -112,14 +113,19 @@ st.subheader("4. Regression groups and confidence intervals")
 group_table = group_controls(default_groups(types), types, f"groups_{digest}_{sheet}")
 st.caption("Mc and Mc2 are combined by default, as in the source app. Other specimen types retain separate groups.")
 a, b = st.columns(2)
+pearson_ci_method = a.radio("Pearson’s R 95% CI method", ["Fisher-z", "Bootstrap"], index=0,
+                            horizontal=True,
+                            help="Fisher-z is selected by default. Bootstrap resamples paired donor means for Pearson’s R only; slope/intercept bootstrapping is disabled.")
+bootstrap_pearson = pearson_ci_method == "Bootstrap"
 n_boot = a.number_input("Donor-level bootstrap resamples", min_value=200, max_value=20000, value=5000, step=200,
-                         help="Original bootstrap method and fixed seed 20260722. More resamples take longer.")
+                         disabled=not bootstrap_pearson,
+                         help="Pearson-only bootstrap with fixed seed 20260722. More resamples take longer.")
 show_ranges = b.checkbox("Show normal-range markers on plots", value=True)
 st.caption("Automatic generalized ESD is enabled. For tested subsets with fewer than 20 complete replicate rows, the original method performs no ESD removal.")
 
 signature = hashlib.sha256(json.dumps({"input": digest, "sheet": sheet, "mapping": mapping,
     "identity": identities[identity_label], "donors": selected_donors, "pairs": edited_pairs.to_json(),
-    "groups": group_table.to_json(), "n_boot": n_boot, "ranges": show_ranges}, sort_keys=True).encode()).hexdigest()
+    "groups": group_table.to_json(), "n_boot": n_boot, "bootstrap_pearson": bootstrap_pearson, "ranges": show_ranges}, sort_keys=True).encode()).hexdigest()
 job = st.session_state.get("regression_2_job")
 busy = job is not None and not job.snapshot()["done"]
 run = st.button("Run Regression 2", type="primary", use_container_width=True, disabled=busy)
@@ -129,7 +135,7 @@ if run and not busy:
         groups = validate_groups(group_table, types)
         if not selected_donors:
             raise ValueError("Select at least one donor/sample.")
-        job = AnalysisJob(data, prepared, selected_pairs, groups, selected_donors, int(n_boot),
+        job = AnalysisJob(data, prepared, selected_pairs, groups, selected_donors, int(n_boot) if bootstrap_pearson else 0,
                           signature=signature, source=f"{name}; worksheet {sheet}; SHA256 {digest}",
                           show_ranges=show_ranges)
         st.session_state["regression_2_job"] = job
