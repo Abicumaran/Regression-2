@@ -101,7 +101,7 @@ def detect_pairs(columns):
     for measured in columns:
         if re.search(r"(?:^|[_\s])(ref|reference|sysmex)(?:$|[_\s])", measured, re.I):
             continue
-        base = re.sub(r"_\d+$", "", measured)
+        base = re.sub(r"_(?:\d+(?:_C)?|C)$", "", measured, flags=re.I)
         candidates = [f"{measured}_ref", f"{base}_ref", f"{measured}_reference",
                       f"{base}_reference", f"ref_{measured}", f"reference_{measured}",
                       f"{base}_sysmex", f"sysmex_{base}"]

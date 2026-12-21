@@ -41,7 +41,7 @@ class AppWorkflowTests(unittest.TestCase):
         self.assertTrue(metrics.huber_intercept_ci95_low.isna().all())
 
     def test_requested_order_missing_columns_and_extra_analytes(self):
-        choices = analyte_choices(["Extra_ref", "MXD_ref", "PLT_ref", "MXD_2", "Extra", "PLT_3"])
+        choices = analyte_choices(["Extra_ref", "MXD_ref", "PLT_ref", "MXD_2", "Extra", "PLT_3_C"])
         self.assertEqual([label for label, _ in choices[:12]], list(ANALYTE_ORDER))
         self.assertEqual(choices[-1][0], "Extra")
         self.assertFalse(choices[0][1]["Run"])
@@ -62,17 +62,17 @@ class AppWorkflowTests(unittest.TestCase):
             self.assertEqual([c.label for c in analytes], [f"Include {name}" for name in ANALYTE_ORDER])
             self.assertTrue(all(c.value for c in analytes))
             for checkbox in analytes:
-                if checkbox.label not in ("Include RBC_3", "Include PLT_3", "Include MXD_2"):
+                if checkbox.label not in ("Include RBC", "Include PLT_3_C", "Include MXD_2"):
                     checkbox.uncheck()
             next(b for b in app.button if b.label == "Run Regression 2").click().run()
             finish_job(app)
             self.assertEqual(len(app.exception), 0)
             self.assertEqual(len(app.error), 0)
             metrics = app.session_state["regression_2_output"]["result"]["tables"]["Regression Results"]
-            self.assertEqual(metrics.analyte.tolist(), ["RBC_3", "PLT_3", "MXD_2"])
+            self.assertEqual(metrics.analyte.tolist(), ["RBC", "PLT_3_C", "MXD_2"])
             self.assertEqual(len(app.get("arrow_data_frame")), 0)
             self.assertTrue(any('r2-table-wrap' in element.value for element in app.markdown))
-            next(c for c in app.checkbox if c.label == "Include PLT_3").uncheck().run()
+            next(c for c in app.checkbox if c.label == "Include PLT_3_C").uncheck().run()
             self.assertTrue(any("Settings or input changed" in item.value for item in app.info))
             self.assertTrue(any(item.value == "Regression results" for item in app.subheader))
             self.assertEqual(len(app.get("download_button")), 3)
@@ -82,7 +82,7 @@ class AppWorkflowTests(unittest.TestCase):
         with patch("regression_core.read_upload", return_value={"CSV": frame}):
             app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=90).run()
             app.checkbox[0].check().run()
-            next(c for c in app.checkbox if c.label == "Include RBC_3").check()
+            next(c for c in app.checkbox if c.label == "Include RBC").check()
             next(s for s in app.selectbox if s.label == "Measured (Y)").select("Y")
             next(s for s in app.selectbox if s.label == "Reference (X)").select("X")
             next(n for n in app.number_input if n.label == "Additional custom groups").set_value(1).run()

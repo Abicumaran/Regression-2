@@ -4,10 +4,7 @@ import streamlit as st
 
 from regression_core import detect_pairs, find_column
 
-ANALYTE_ORDER = (
-    "RBC_3", "WBC_2", "PLT_3", "HCT", "HGB", "MCV_3", "RDW_3",
-    "MCH", "MCHC", "NEUT_2", "LYPH_2", "MXD_2",
-)
+ANALYTE_ORDER = ('RBC', 'WBC_2_C', 'PLT_3_C', 'HCT_2', 'HGB', 'MCV_3', 'RDW_3', 'MCH', 'MCHC', 'NEUT_2', 'LYMPH_2', 'MXD_2')
 PAIR_COLUMNS = ["Run", "Measured (Y)", "Reference (X)", "Unit", "Normal low", "Normal high"]
 
 
