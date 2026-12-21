@@ -10,7 +10,8 @@ import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ui_controls import ANALYTE_ORDER, analyte_choices
+
+ANALYTE_ORDER = ('RBC', 'WBC_4', 'PLT_3', 'HCT_2', 'HGB', 'MCV_3', 'RDW_3', 'MCH', 'MCHC', 'NEUT_4', 'LYMPH_4', 'MONO_4', 'EOS_4', 'BASO_4', 'MXD_2')
 
 
 def finish_job(app):
@@ -41,16 +42,32 @@ class AppWorkflowTests(unittest.TestCase):
         self.assertTrue(metrics.huber_intercept_ci95_low.isna().all())
 
     def test_requested_order_missing_columns_and_extra_analytes(self):
-        choices = analyte_choices(["Extra_ref", "MXD_ref", "PLT_ref", "MXD_2", "Extra", "PLT_3_C"])
-        self.assertEqual([label for label, _ in choices[:12]], list(ANALYTE_ORDER))
-        self.assertEqual(choices[-1][0], "Extra")
-        self.assertFalse(choices[0][1]["Run"])
-        self.assertIsNone(choices[0][1]["Measured (Y)"])
-        self.assertTrue(choices[2][1]["Run"])
-        self.assertEqual(choices[2][1]["Reference (X)"], "PLT_ref")
+        frame = pd.DataFrame({
+            "Donor": list("ABCD"), "Extra_ref": range(4), "MXD_ref": range(4),
+            "PLT_ref": range(4), "MXD": range(4), "PLT_3_C": range(4),
+            "Extra": range(4), "PLT_3": range(4), "WBC_2_C": range(4), "WBC_ref": range(4),
+        })
+        with patch("regression_core.read_upload", return_value={"CSV": frame}):
+            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=60).run()
+            app.checkbox[0].check().run()
+
+            def checklist():
+                return {c.label[8:]: c for c in app.checkbox
+                        if c.label.startswith("Include ") and not c.label.startswith("Include group:")}
+
+            boxes = checklist()
+            self.assertEqual(list(boxes), list(ANALYTE_ORDER) + ["MXD", "PLT_3_C", "Extra", "WBC_2_C"])
+            self.assertEqual([name for name, box in boxes.items() if box.value], ["PLT_3"])
+            self.assertIsNone(next(s for s in app.selectbox if s.label == "Measured (Y)").value)
+            self.assertEqual([s.value for s in app.selectbox if s.label == "Reference (X)"][2], "PLT_ref")
+            boxes["PLT_3"].uncheck()
+            boxes["WBC_2_C"].check().run()
+            app.run()
+            self.assertEqual([name for name, box in checklist().items() if box.value], ["WBC_2_C"])
 
     def test_order_exclusion_and_plain_tables_in_app(self):
-        data = {"Donor": [f"D{i}" for i in range(8)]}
+        data = {"Donor": [f"D{i}" for i in range(8)], "WBC_2_C": range(8), "WBC_ref": range(8),
+                "PLT_3_C": range(8), "PLT_ref": range(8), "MXD": range(8), "MXD_ref": range(8)}
         for name in reversed(ANALYTE_ORDER):
             data[name] = [1.2 * i + 0.4 + (i % 2) * 0.01 for i in range(1, 9)]
             data[name + "_ref"] = list(range(1, 9))
@@ -59,20 +76,21 @@ class AppWorkflowTests(unittest.TestCase):
             app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=90).run()
             app.checkbox[0].check().run()
             analytes = [c for c in app.checkbox if c.label.startswith("Include ") and not c.label.startswith("Include group:")]
-            self.assertEqual([c.label for c in analytes], [f"Include {name}" for name in ANALYTE_ORDER])
-            self.assertTrue(all(c.value for c in analytes))
+            self.assertEqual([c.label for c in analytes],
+                             [f"Include {name}" for name in (*ANALYTE_ORDER, "WBC_2_C", "PLT_3_C", "MXD")])
+            self.assertEqual([c.label for c in analytes if c.value], [f"Include {name}" for name in ANALYTE_ORDER])
             for checkbox in analytes:
-                if checkbox.label not in ("Include RBC", "Include PLT_3_C", "Include MXD_2"):
+                if checkbox.label not in ("Include RBC", "Include PLT_3", "Include MXD_2"):
                     checkbox.uncheck()
             next(b for b in app.button if b.label == "Run Regression 2").click().run()
             finish_job(app)
             self.assertEqual(len(app.exception), 0)
             self.assertEqual(len(app.error), 0)
             metrics = app.session_state["regression_2_output"]["result"]["tables"]["Regression Results"]
-            self.assertEqual(metrics.analyte.tolist(), ["RBC", "PLT_3_C", "MXD_2"])
+            self.assertEqual(metrics.analyte.tolist(), ["RBC", "PLT_3", "MXD_2"])
             self.assertEqual(len(app.get("arrow_data_frame")), 0)
             self.assertTrue(any('r2-table-wrap' in element.value for element in app.markdown))
-            next(c for c in app.checkbox if c.label == "Include PLT_3_C").uncheck().run()
+            next(c for c in app.checkbox if c.label == "Include PLT_3").uncheck().run()
             self.assertTrue(any("Settings or input changed" in item.value for item in app.info))
             self.assertTrue(any(item.value == "Regression results" for item in app.subheader))
             self.assertEqual(len(app.get("download_button")), 3)
